@@ -69,21 +69,21 @@ def scan(u, chunk=400):
 
 HTML = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Market Screener</title><style>
-:root{--bg:#0b0f1a;--card:#131a2b;--b:#22304d;--t:#e8eefc;--m:#8a98b8;--g:#22d38a;--r:#ff5d6c;--a:#6c8cff}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#1b2a55,transparent),var(--bg);
+:root{--bg:#f4f6fb;--card:#ffffff;--b:#e1e6f0;--t:#14182b;--m:#6a7592;--g:#0f9d58;--r:#e5384d;--a:#3b5bdb}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#e3eaff,transparent),var(--bg);
 color:var(--t);font:14px system-ui,sans-serif;padding:20px}
 h1{margin:0 0 4px;font-size:26px;background:linear-gradient(90deg,#6c8cff,#22d38a);-webkit-background-clip:text;color:transparent}
 .sub{color:var(--m);margin-bottom:16px}.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;
 background:var(--card);border:1px solid var(--b);border-radius:14px;padding:14px;margin-bottom:14px}
 label{display:flex;flex-direction:column;gap:4px;color:var(--m);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
-input,select{background:#0e1424;border:1px solid var(--b);color:var(--t);border-radius:8px;padding:8px}
+input,select{background:#fff;border:1px solid var(--b);color:var(--t);border-radius:8px;padding:8px}
 button{background:var(--a);border:0;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer;font-weight:600}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.chip{background:var(--card);border:1px solid var(--b);
 border-radius:20px;padding:6px 12px;cursor:pointer;color:var(--m)}.chip:hover{color:var(--t);border-color:var(--a)}
 .w{overflow:auto;border:1px solid var(--b);border-radius:14px;background:var(--card);max-height:70vh}
-table{border-collapse:collapse;width:100%}th,td{padding:9px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid #1a2440}
-th{position:sticky;top:0;background:#101830;color:var(--m);cursor:pointer;font-size:12px}
-td:first-child,th:first-child{text-align:left}tr:hover td{background:#18223d}
+table{border-collapse:collapse;width:100%}th,td{padding:9px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid #edf0f7}
+th{position:sticky;top:0;background:#f0f3fa;color:var(--m);cursor:pointer;font-size:12px}
+td:first-child,th:first-child{text-align:left}tr:hover td{background:#f5f8ff}
 .g{color:var(--g)}.r{color:var(--r)}small{color:var(--m)}
 .bar{display:inline-block;height:6px;border-radius:3px;background:var(--g);vertical-align:middle;margin-left:6px}
 </style>
@@ -122,7 +122,7 @@ function R(){const q=$("q").value.toLowerCase(),e=$("e").value,f={p:n("p"),v:n("
   Object.entries(f).every(([k,v])=>v==null||(x[k]!=null&&x[k]>=v)));
  r.sort((a,b)=>(b[key]??-1e9)-(a[key]??-1e9));
  $("sub").textContent=`${r.length} of ${D.length} stocks match · data as of ${G}`;
- $("t").innerHTML=r.slice(0,500).map(x=>`<tr><td><b>${x.s}</b> <small>${x.e} · ${x.n.slice(0,26)}</small>
+ $("t").innerHTML=r.slice(0,500).map(x=>`<tr><td><b class="${x.d>=0?'g':'r'}">${x.s}</b> <small>${x.e} · ${x.n.slice(0,26)}</small>
  <td>₹${x.p.toLocaleString("en-IN")}<td>${c(x.d)}<td>${x.v.toLocaleString("en-IN")}
  <td>${x.vr??"–"}<td>${c(x.w)}<td>${c(x.m)}<td>${c(x.q)}<span class=bar style="width:${Math.min(Math.max(x.q||0,0),60)}px"></span><td>${"★".repeat(x.sc)}<small> ${x.sc}/5</small><td>${x.sl}<td>${x.tg}`).join("")}
 document.querySelectorAll("th").forEach((h,i)=>h.onclick=()=>{const k=[0,"p","d","v","vr","w","m","q","sc"][i];if(k){$("s").value=k;R()}});
