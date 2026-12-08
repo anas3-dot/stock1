@@ -71,7 +71,7 @@ HTML = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=
 <title>Market Screener</title><style>
 :root{--bg:#f4f6fb;--card:#ffffff;--b:#e1e6f0;--t:#14182b;--m:#6a7592;--g:#0f9d58;--r:#e5384d;--a:#3b5bdb}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#e3eaff,transparent),var(--bg);
-color:var(--t);font:14px system-ui,sans-serif;padding:20px}
+color:var(--t);font:700 14px system-ui,sans-serif;padding:20px}
 h1{margin:0 0 4px;font-size:26px;background:linear-gradient(90deg,#6c8cff,#22d38a);-webkit-background-clip:text;color:transparent}
 .sub{color:var(--m);margin-bottom:16px}.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;
 background:var(--card);border:1px solid var(--b);border-radius:14px;padding:14px;margin-bottom:14px}
@@ -86,6 +86,10 @@ th{position:sticky;top:0;background:#f0f3fa;color:var(--m);cursor:pointer;font-s
 td:first-child,th:first-child{text-align:left}tr:hover td{background:#f5f8ff}
 .g{color:var(--g)}.r{color:var(--r)}small{color:var(--m)}
 .bar{display:inline-block;height:6px;border-radius:3px;background:var(--g);vertical-align:middle;margin-left:6px}
+input,select,button{font-weight:700}
+tr.hot td{background:linear-gradient(90deg,rgba(15,157,88,.30),rgba(15,157,88,.10));border-bottom:1px solid #9edcbb}
+tr.hot td:first-child{box-shadow:inset 6px 0 0 var(--g)}tr.hot:hover td{background:rgba(15,157,88,.28)}
+.tag{background:var(--g);color:#fff;border-radius:10px;padding:2px 8px;font-size:10px;margin-left:6px;box-shadow:0 0 10px rgba(15,157,88,.6)}
 </style>
 <h1>📈 NSE + BSE Screener</h1><div class=sub id=sub></div>
 <div class=chips>
@@ -93,9 +97,10 @@ td:first-child,th:first-child{text-align:left}tr:hover td{background:#f5f8ff}
 <span class=chip onclick="P({d:0,vr:2})">🔊 Volume shockers</span>
 <span class=chip onclick="P({w:5,m:10})">⚡ Strong momentum</span>
 <span class=chip onclick="P({q:20,m:5})">🏆 Quarterly leaders</span>
+<span class=chip onclick="P({w:3,m:8,q:15,sort:'q'})">🔥 High Growth Spotlight</span>
 <span class=chip onclick="P({sc:4,p:20,v:100000,vr:1,sort:'sc'})">🌙 BTST Calls</span>
 <span class=chip onclick="P({})">✖ Reset</span></div>
-<div class=sub style="font-size:12px">BTST score (max 5): day gain 1.5%+, volume 1.5x average, close in top 20% of day range, close above 20-day high, close above 20-day average with positive week. SL = day low, Target = 1.5x risk. Rule-based screen only, not investment advice.</div><div class=f>
+<div class=sub style="font-size:12px">BTST score (max 5): day gain 1.5%+, volume 1.5x average, close in top 20% of day range, close above 20-day high, close above 20-day average with positive week. SL = day low, Target = 1.5x risk. Green spotlight rows = high growth (week 3%+, month 8%+, quarter 15%+). Rule-based screen only, not investment advice.</div><div class=f>
 <label>Search<input id=q placeholder="symbol / name"></label>
 <label>Exchange<select id=e><option value="">All</option><option>NSE</option><option>BSE</option></select></label>
 <label>Min price ₹<input id=p type=number></label><label>Min volume<input id=v type=number></label>
@@ -113,7 +118,7 @@ td:first-child,th:first-child{text-align:left}tr:hover td{background:#f5f8ff}
 <script>
 const D=__DATA__,G="__TS__";let key="d";
 const $=i=>document.getElementById(i),n=i=>$(i).value===""?null:+$(i).value;
-const c=x=>x==null?"<small>–</small>":`<span class="${x>=0?'g':'r'}">${x>0?'+':''}${x}%</span>`;
+const H=x=>x.w>=3&&x.m>=8&&x.q>=15;const c=x=>x==null?"<small>–</small>":`<span class="${x>=0?'g':'r'}">${x>0?'+':''}${x}%</span>`;
 function P(o){["d","w","m","q3","vr","p","v","sc"].forEach(i=>$(i).value="");$("s").value=o.sort||"d";
  for(const k in o)if(k!="sort")$(k=="q"?"q3":k).value=o[k];R()}
 function R(){const q=$("q").value.toLowerCase(),e=$("e").value,f={p:n("p"),v:n("v"),vr:n("vr"),d:n("d"),w:n("w"),m:n("m"),q:n("q3"),sc:n("sc")};
@@ -122,7 +127,7 @@ function R(){const q=$("q").value.toLowerCase(),e=$("e").value,f={p:n("p"),v:n("
   Object.entries(f).every(([k,v])=>v==null||(x[k]!=null&&x[k]>=v)));
  r.sort((a,b)=>(b[key]??-1e9)-(a[key]??-1e9));
  $("sub").textContent=`${r.length} of ${D.length} stocks match · data as of ${G}`;
- $("t").innerHTML=r.slice(0,500).map(x=>`<tr><td><b class="${x.d>=0?'g':'r'}">${x.s}</b> <small>${x.e} · ${x.n.slice(0,26)}</small>
+ $("t").innerHTML=r.slice(0,500).map(x=>`<tr class="${H(x)?'hot':''}"><td><b class="${x.d>=0?'g':'r'}">${x.s}</b>${H(x)?'<span class=tag>🔥 HIGH GROWTH</span>':''} <small>${x.e} · ${x.n.slice(0,26)}</small>
  <td>₹${x.p.toLocaleString("en-IN")}<td>${c(x.d)}<td>${x.v.toLocaleString("en-IN")}
  <td>${x.vr??"–"}<td>${c(x.w)}<td>${c(x.m)}<td>${c(x.q)}<span class=bar style="width:${Math.min(Math.max(x.q||0,0),60)}px"></span><td>${"★".repeat(x.sc)}<small> ${x.sc}/5</small><td>${x.sl}<td>${x.tg}`).join("")}
 document.querySelectorAll("th").forEach((h,i)=>h.onclick=()=>{const k=[0,"p","d","v","vr","w","m","q","sc"][i];if(k){$("s").value=k;R()}});
