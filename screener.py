@@ -51,10 +51,18 @@ def scan(u, chunk=400):
                 x = data[t].dropna(subset=["Close"]); c, v = x["Close"], x["Volume"]
                 if len(c) < 6: continue
                 avg = v.iloc[-21:-1].mean()
+                hh, ll, cl = x["High"], x["Low"], c.iloc[-1]
+                rng = hh.iloc[-1] - ll.iloc[-1]
+                cp = (cl - ll.iloc[-1]) / rng if rng > 0 else 0.5
+                vr = v.iloc[-1] / avg if avg else 0
+                sc = sum([(pct(c, 1) or 0) >= 1.5, vr >= 1.5, cp >= 0.8, cl > hh.iloc[-21:-1].max(),
+                          cl > c.iloc[-20:].mean() and (pct(c, 5) or 0) > 0])
+                sl = round(float(ll.iloc[-1]), 2)
+                b = {"sc": int(sc), "sl": sl, "tg": round(float(cl) + 1.5 * (float(cl) - sl), 2)}
                 rows.append({"s": meta.at[t, "symbol"], "n": meta.at[t, "name"], "e": meta.at[t, "ex"],
                              "p": round(c.iloc[-1], 2), "d": pct(c, 1), "v": int(v.iloc[-1]),
                              "vr": round(v.iloc[-1] / avg, 2) if avg else None,
-                             "w": pct(c, 5), "m": pct(c, 21), "q": pct(c, 63)})
+                             "w": pct(c, 5), "m": pct(c, 21), "q": pct(c, 63), **b})
             except Exception:
                 continue
     return rows
@@ -85,28 +93,30 @@ td:first-child,th:first-child{text-align:left}tr:hover td{background:#18223d}
 <span class=chip onclick="P({d:0,vr:2})">🔊 Volume shockers</span>
 <span class=chip onclick="P({w:5,m:10})">⚡ Strong momentum</span>
 <span class=chip onclick="P({q:20,m:5})">🏆 Quarterly leaders</span>
+<span class=chip onclick="P({sc:4,p:20,v:100000,vr:1,sort:'sc'})">🌙 BTST Calls</span>
 <span class=chip onclick="P({})">✖ Reset</span></div>
-<div class=f>
+<div class=sub style="font-size:12px">BTST score (max 5): day gain 1.5%+, volume 1.5x average, close in top 20% of day range, close above 20-day high, close above 20-day average with positive week. SL = day low, Target = 1.5x risk. Rule-based screen only, not investment advice.</div><div class=f>
 <label>Search<input id=q placeholder="symbol / name"></label>
 <label>Exchange<select id=e><option value="">All</option><option>NSE</option><option>BSE</option></select></label>
 <label>Min price ₹<input id=p type=number></label><label>Min volume<input id=v type=number></label>
 <label>Vol / 20d avg ≥<input id=vr type=number step=.1></label>
 <label>1D change % ≥<input id=d type=number step=.1></label>
+<label>BTST score ≥<input id=sc type=number></label>
 <label>Weekly % ≥<input id=w type=number step=.1></label>
 <label>Monthly % ≥<input id=m type=number step=.1></label>
 <label>Quarterly % ≥<input id=q3 type=number step=.1></label>
 <label>Sort by<select id=s><option value=d>1D %</option><option value=w>Weekly %</option><option value=m>Monthly %</option>
-<option value=q>Quarterly %</option><option value=v>Volume</option><option value=vr>Vol ratio</option><option value=p>Price</option></select></label>
+<option value=q>Quarterly %</option><option value=sc>BTST score</option><option value=v>Volume</option><option value=vr>Vol ratio</option><option value=p>Price</option></select></label>
 <label>&nbsp;<button onclick="R()">Apply</button></label></div>
-<div class=w><table><thead><tr><th>Stock<th>Price<th>1D %<th>Volume<th>Vol×<th>Weekly %<th>Monthly %<th>Quarterly %</tr></thead>
+<div class=w><table><thead><tr><th>Stock<th>Price<th>1D %<th>Volume<th>Vol×<th>Weekly %<th>Monthly %<th>Quarterly %<th>BTST ★<th>SL ₹<th>Target ₹</tr></thead>
 <tbody id=t></tbody></table></div>
 <script>
 const D=__DATA__,G="__TS__";let key="d";
 const $=i=>document.getElementById(i),n=i=>$(i).value===""?null:+$(i).value;
 const c=x=>x==null?"<small>–</small>":`<span class="${x>=0?'g':'r'}">${x>0?'+':''}${x}%</span>`;
-function P(o){["d","w","m","q3","vr","p","v"].forEach(i=>$(i).value="");
- for(const k in o)$(k=="q"?"q3":k).value=o[k];R()}
-function R(){const q=$("q").value.toLowerCase(),e=$("e").value,f={p:n("p"),v:n("v"),vr:n("vr"),d:n("d"),w:n("w"),m:n("m"),q:n("q3")};
+function P(o){["d","w","m","q3","vr","p","v","sc"].forEach(i=>$(i).value="");$("s").value=o.sort||"d";
+ for(const k in o)if(k!="sort")$(k=="q"?"q3":k).value=o[k];R()}
+function R(){const q=$("q").value.toLowerCase(),e=$("e").value,f={p:n("p"),v:n("v"),vr:n("vr"),d:n("d"),w:n("w"),m:n("m"),q:n("q3"),sc:n("sc")};
  key=$("s").value;
  let r=D.filter(x=>(!q||(x.s+x.n).toLowerCase().includes(q))&&(!e||x.e==e)&&
   Object.entries(f).every(([k,v])=>v==null||(x[k]!=null&&x[k]>=v)));
@@ -114,8 +124,8 @@ function R(){const q=$("q").value.toLowerCase(),e=$("e").value,f={p:n("p"),v:n("
  $("sub").textContent=`${r.length} of ${D.length} stocks match · data as of ${G}`;
  $("t").innerHTML=r.slice(0,500).map(x=>`<tr><td><b>${x.s}</b> <small>${x.e} · ${x.n.slice(0,26)}</small>
  <td>₹${x.p.toLocaleString("en-IN")}<td>${c(x.d)}<td>${x.v.toLocaleString("en-IN")}
- <td>${x.vr??"–"}<td>${c(x.w)}<td>${c(x.m)}<td>${c(x.q)}<span class=bar style="width:${Math.min(Math.max(x.q||0,0),60)}px"></span>`).join("")}
-document.querySelectorAll("th").forEach((h,i)=>h.onclick=()=>{const k=[0,"p","d","v","vr","w","m","q"][i];if(k){$("s").value=k;R()}});
+ <td>${x.vr??"–"}<td>${c(x.w)}<td>${c(x.m)}<td>${c(x.q)}<span class=bar style="width:${Math.min(Math.max(x.q||0,0),60)}px"></span><td>${"★".repeat(x.sc)}<small> ${x.sc}/5</small><td>${x.sl}<td>${x.tg}`).join("")}
+document.querySelectorAll("th").forEach((h,i)=>h.onclick=()=>{const k=[0,"p","d","v","vr","w","m","q","sc"][i];if(k){$("s").value=k;R()}});
 P({d:0,w:0,m:0,q:0});
 </script>"""
 
