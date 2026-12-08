@@ -81,14 +81,16 @@ button{background:var(--a);border:0;color:#fff;border-radius:8px;padding:8px 12p
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.chip{background:var(--card);border:1px solid var(--b);
 border-radius:20px;padding:6px 12px;cursor:pointer;color:var(--m)}.chip:hover{color:var(--t);border-color:var(--a)}
 .w{overflow:auto;border:1px solid var(--b);border-radius:14px;background:var(--card);max-height:70vh}
-table{border-collapse:collapse;width:100%}th,td{padding:9px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid #edf0f7}
+table{border-collapse:separate;border-spacing:0;width:100%}th,td{padding:9px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid #edf0f7}
 th{position:sticky;top:0;background:#f0f3fa;color:var(--m);cursor:pointer;font-size:12px}
 td:first-child,th:first-child{text-align:left}tr:hover td{background:#f5f8ff}
 .g{color:var(--g)}.r{color:var(--r)}small{color:var(--m)}
 .bar{display:inline-block;height:6px;border-radius:3px;background:var(--g);vertical-align:middle;margin-left:6px}
 input,select,button{font-weight:700}
-tr.hot td{background:linear-gradient(90deg,rgba(15,157,88,.30),rgba(15,157,88,.10));border-bottom:1px solid #9edcbb}
-tr.hot td:first-child{box-shadow:inset 6px 0 0 var(--g)}tr.hot:hover td{background:rgba(15,157,88,.28)}
+tr.top td{background:linear-gradient(90deg,#d6f5e4,#eefbf3);border-top:2px solid var(--g);border-bottom:2px solid var(--g);font-size:15px}
+tr.top td:first-child{border-left:2px solid var(--g);border-radius:12px 0 0 12px}
+tr.top td:last-child{border-right:2px solid var(--g);border-radius:0 12px 12px 0}
+tr.top:hover td{background:#c8f0da}
 .tag{background:var(--g);color:#fff;border-radius:10px;padding:2px 8px;font-size:10px;margin-left:6px;box-shadow:0 0 10px rgba(15,157,88,.6)}
 </style>
 <h1>📈 NSE + BSE Screener</h1><div class=sub id=sub></div>
@@ -100,7 +102,7 @@ tr.hot td:first-child{box-shadow:inset 6px 0 0 var(--g)}tr.hot:hover td{backgrou
 <span class=chip onclick="P({w:3,m:8,q:15,sort:'q'})">🔥 High Growth Spotlight</span>
 <span class=chip onclick="P({sc:4,p:20,v:100000,vr:1,sort:'sc'})">🌙 BTST Calls</span>
 <span class=chip onclick="P({})">✖ Reset</span></div>
-<div class=sub style="font-size:12px">BTST score (max 5): day gain 1.5%+, volume 1.5x average, close in top 20% of day range, close above 20-day high, close above 20-day average with positive week. SL = day low, Target = 1.5x risk. Green spotlight rows = high growth (week 3%+, month 8%+, quarter 15%+). Rule-based screen only, not investment advice.</div><div class=f>
+<div class=sub style="font-size:12px">BTST score (max 5): day gain 1.5%+, volume 1.5x average, close in top 20% of day range, close above 20-day high, close above 20-day average with positive week. SL = day low, Target = 1.5x risk. Top 15 stocks of your current filter and sort are shown in green boxes (#1 to #15). Rule-based screen only, not investment advice.</div><div class=f>
 <label>Search<input id=q placeholder="symbol / name"></label>
 <label>Exchange<select id=e><option value="">All</option><option>NSE</option><option>BSE</option></select></label>
 <label>Min price ₹<input id=p type=number></label><label>Min volume<input id=v type=number></label>
@@ -126,8 +128,8 @@ function R(){const q=$("q").value.toLowerCase(),e=$("e").value,f={p:n("p"),v:n("
  let r=D.filter(x=>(!q||(x.s+x.n).toLowerCase().includes(q))&&(!e||x.e==e)&&
   Object.entries(f).every(([k,v])=>v==null||(x[k]!=null&&x[k]>=v)));
  r.sort((a,b)=>(b[key]??-1e9)-(a[key]??-1e9));
- $("sub").textContent=`${r.length} of ${D.length} stocks match · data as of ${G}`;
- $("t").innerHTML=r.slice(0,500).map(x=>`<tr class="${H(x)?'hot':''}"><td><b class="${x.d>=0?'g':'r'}">${x.s}</b>${H(x)?'<span class=tag>🔥 HIGH GROWTH</span>':''} <small>${x.e} · ${x.n.slice(0,26)}</small>
+ $("sub").textContent=`${r.length} of ${D.length} stocks match · data as of ${G} · v3`;
+ $("t").innerHTML=r.slice(0,500).map((x,i)=>`<tr class="${i<15?'top':''}"><td><b class="${x.d>=0?'g':'r'}">${x.s}</b>${i<15?'<span class=tag>#'+(i+1)+'</span>':''} <small>${x.e} · ${x.n.slice(0,26)}</small>
  <td>₹${x.p.toLocaleString("en-IN")}<td>${c(x.d)}<td>${x.v.toLocaleString("en-IN")}
  <td>${x.vr??"–"}<td>${c(x.w)}<td>${c(x.m)}<td>${c(x.q)}<span class=bar style="width:${Math.min(Math.max(x.q||0,0),60)}px"></span><td>${"★".repeat(x.sc)}<small> ${x.sc}/5</small><td>${x.sl}<td>${x.tg}`).join("")}
 document.querySelectorAll("th").forEach((h,i)=>h.onclick=()=>{const k=[0,"p","d","v","vr","w","m","q","sc"][i];if(k){$("s").value=k;R()}});
