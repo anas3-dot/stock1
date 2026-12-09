@@ -13,14 +13,17 @@ HF, NF, UF, OF = (f"{CACHE}/{n}" for n in ("history.csv.gz", "names.csv", "unive
 COLS = ["date", "ex", "code", "sym", "prev", "open", "high", "low", "close", "vol"]
 DT = {"date": str, "ex": str, "code": str, "sym": str}
 
+ERR, T0, BUDGET = 0, time.time(), 600      # stop quickly if blocked; max 10 min of downloads per run
+
 def get(s, url):
-    for _ in range(3):
-        try:
-            r = s.get(url, timeout=40)
-            if r.status_code == 200 and len(r.content) > 500: return r
-            if r.status_code in (403, 404): return None
-        except Exception: pass
-        time.sleep(2)
+    global ERR
+    if ERR >= 6: return None
+    try:
+        r = s.get(url, timeout=(8, 25))
+        if r.status_code == 200 and len(r.content) > 500: ERR = 0; return r
+        if r.status_code == 404: return None
+        ERR += 1
+    except Exception: ERR += 1
     return None
 
 def num(x, c): return pd.to_numeric(x[c].astype(str).str.strip(), errors="coerce")
@@ -67,6 +70,8 @@ def update_history(s, uni):
     new, nm, maybe = [], [], set()
     b = requests.Session(); b.headers.update({**UA, "Referer": "https://www.bseindia.com/"})
     for i in range(106):
+        if ERR >= 6: print("NSE/BSE is not responding (blocked?), stopping downloads"); break
+        if time.time() - T0 > BUDGET: print("Download time limit reached, the rest continues in the next run"); break
         d = today - dt.timedelta(days=i)
         if d.weekday() > 4 or d.isoformat() in have or d.isoformat() in hol: continue
         a, c = nse_bhav(s, d), bse_bhav(b, d, skip)
