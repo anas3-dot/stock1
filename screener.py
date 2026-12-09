@@ -4,7 +4,7 @@ Install:  pip install pandas requests yfinance
 Run:      python screener.py            (scans everything, opens screener.html)
 Daily:    schedule with cron / Task Scheduler after 4 PM IST.
 """
-import io, json, webbrowser, requests, pandas as pd, yfinance as yf
+import io, json, os, webbrowser, datetime as dt, requests, pandas as pd, yfinance as yf
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
       "Accept-Language": "en-US,en;q=0.9"}
@@ -26,7 +26,33 @@ def bse_universe():
     return pd.DataFrame({"name": d["Issuer_Name"], "isin": d["ISIN_NUMBER"],
                          "symbol": d["scrip_id"], "ticker": d["SCRIP_CD"].astype(str) + ".BO", "ex": "BSE"})
 
+def nse_live():
+    """Live price/volume/high/low straight from nseindia.com (Nifty Total Market = ~750 stocks)."""
+    s = requests.Session()
+    s.headers.update({**UA, "Accept": "application/json",
+                      "Referer": "https://www.nseindia.com/market-data/live-equity-market"})
+    s.get("https://www.nseindia.com", timeout=20)
+    j = s.get("https://www.nseindia.com/api/equity-stockIndices",
+              params={"index": "NIFTY TOTAL MARKET"}, timeout=30).json()
+    try: tdate = dt.datetime.strptime(j["timestamp"][:11], "%d-%b-%Y").date()
+    except Exception: tdate = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
+    live = {}
+    for d in j["data"]:
+        if d["symbol"].startswith("NIFTY") or not d.get("lastPrice"): continue
+        live[d["symbol"]] = {"Open": float(d.get("open") or 0), "High": float(d.get("dayHigh") or 0),
+                             "Low": float(d.get("dayLow") or 0), "Close": float(d["lastPrice"]),
+                             "Volume": float(d.get("totalTradedVolume") or 0)}
+    if len(live) < 100: raise ValueError("NSE returned too little data")
+    return live, tdate
+
 def universe():
+    try:
+        u = _universe(); u.to_csv("universe.csv", index=False); return u
+    except Exception as e:
+        print("Stock list fetch failed, using saved copy:", e)
+        return pd.read_csv("universe.csv")
+
+def _universe():
     n = nse_universe()
     try:
         b = bse_universe()
@@ -38,7 +64,7 @@ def universe():
 def pct(c, n):
     return round((c.iloc[-1] / c.iloc[-1 - n] - 1) * 100, 2) if len(c) > n else None
 
-def scan(u, chunk=400):
+def scan(u, live=None, tdate=None, chunk=400):
     rows, meta = [], u.set_index("ticker")
     tickers = list(meta.index)
     for i in range(0, len(tickers), chunk):
@@ -48,7 +74,12 @@ def scan(u, chunk=400):
                            threads=True, progress=False, auto_adjust=False)
         for t in part:
             try:
-                x = data[t].dropna(subset=["Close"]); c, v = x["Close"], x["Volume"]
+                x = data[t].dropna(subset=["Close"])
+                lv = live.get(meta.at[t, "symbol"]) if live and t.endswith(".NS") else None
+                if lv:                                   # put NSE's live candle on top of Yahoo history
+                    if len(x) and x.index[-1].date() == tdate: x = x.iloc[:-1]
+                    x = x.reset_index(drop=True); x.loc[len(x)] = pd.Series(lv)
+                c, v = x["Close"], x["Volume"]
                 if len(c) < 6: continue
                 avg = v.iloc[-21:-1].mean()
                 hh, ll, cl = x["High"], x["Low"], c.iloc[-1]
@@ -162,8 +193,13 @@ def write_app_files():
 
 if __name__ == "__main__":
     import datetime as dt
-    rows = scan(universe())
-    TS = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).strftime("%d %b %Y %H:%M IST")
+    live, tdate, SRC = None, None, "Yahoo Finance"
+    try:
+        live, tdate = nse_live(); SRC = "NSE India live + Yahoo history"
+    except Exception as e:
+        print("NSE live failed, using Yahoo only:", e)
+    rows = scan(universe(), live, tdate)
+    TS = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).strftime("%d %b %Y %H:%M IST") + " · " + SRC
     json.dump({"ts": TS, "rows": rows}, open("data.json", "w"))
     html = HTML.replace("__DATA__", json.dumps(rows)).replace("__TS__", TS)
     open("index.html", "w", encoding="utf-8").write(html)
