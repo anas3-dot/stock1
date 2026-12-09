@@ -1,102 +1,131 @@
 """
-NSE + BSE Auto Screener  ->  screener.html (interactive, dark UI)
-Install:  pip install pandas requests yfinance
-Run:      python screener.py            (scans everything, opens screener.html)
-Daily:    schedule with cron / Task Scheduler after 4 PM IST.
+NSE + BSE Auto Screener  ->  index.html + data.json
+Data: official NSE / BSE bhavcopy (exchange-adjusted previous close) + NSE live feed. No Yahoo.
+Install:  pip install pandas requests numpy
 """
-import io, json, os, webbrowser, datetime as dt, requests, pandas as pd, yfinance as yf
+import io, json, os, sys, time, bisect, webbrowser, datetime as dt, requests, numpy as np, pandas as pd
 
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
       "Accept-Language": "en-US,en;q=0.9"}
+CACHE = "cache"; os.makedirs(CACHE, exist_ok=True)
+HF, NF, UF, OF = (f"{CACHE}/{n}" for n in ("history.csv.gz", "names.csv", "universe.csv", "holidays.txt"))
+COLS = ["date", "ex", "code", "sym", "prev", "open", "high", "low", "close", "vol"]
+DT = {"date": str, "ex": str, "code": str, "sym": str}
 
-def nse_universe():
-    s = requests.Session(); s.headers.update(UA)
-    s.get("https://www.nseindia.com", timeout=20)          # cookie warm-up
-    r = s.get("https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv", timeout=30)
-    d = pd.read_csv(io.StringIO(r.text)); d.columns = [c.strip() for c in d.columns]
-    d = d[d["SERIES"].str.strip() == "EQ"]
-    return pd.DataFrame({"name": d["NAME OF COMPANY"], "isin": d["ISIN NUMBER"],
-                         "symbol": d["SYMBOL"], "ticker": d["SYMBOL"] + ".NS", "ex": "NSE"})
+def get(s, url):
+    for _ in range(3):
+        try:
+            r = s.get(url, timeout=40)
+            if r.status_code == 200 and len(r.content) > 500: return r
+            if r.status_code in (403, 404): return None
+        except Exception: pass
+        time.sleep(2)
+    return None
 
-def bse_universe():
-    url = ("https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w"
-           "?Group=&Scripcode=&industry=&segment=Equity&status=Active")
-    h = {**UA, "Referer": "https://www.bseindia.com/", "Origin": "https://www.bseindia.com"}
-    d = pd.DataFrame(requests.get(url, headers=h, timeout=30).json())
-    return pd.DataFrame({"name": d["Issuer_Name"], "isin": d["ISIN_NUMBER"],
-                         "symbol": d["scrip_id"], "ticker": d["SCRIP_CD"].astype(str) + ".BO", "ex": "BSE"})
+def num(x, c): return pd.to_numeric(x[c].astype(str).str.strip(), errors="coerce")
 
-def nse_live():
-    """Live price/volume/high/low straight from nseindia.com (Nifty Total Market = ~750 stocks)."""
-    s = requests.Session()
-    s.headers.update({**UA, "Accept": "application/json",
-                      "Referer": "https://www.nseindia.com/market-data/live-equity-market"})
-    s.get("https://www.nseindia.com", timeout=20)
-    j = s.get("https://www.nseindia.com/api/equity-stockIndices",
-              params={"index": "NIFTY TOTAL MARKET"}, timeout=30).json()
-    try: tdate = dt.datetime.strptime(j["timestamp"][:11], "%d-%b-%Y").date()
-    except Exception: tdate = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
-    live = {}
-    for d in j["data"]:
-        if d["symbol"].startswith("NIFTY") or not d.get("lastPrice"): continue
-        live[d["symbol"]] = {"Open": float(d.get("open") or 0), "High": float(d.get("dayHigh") or 0),
-                             "Low": float(d.get("dayLow") or 0), "Close": float(d["lastPrice"]),
-                             "Volume": float(d.get("totalTradedVolume") or 0)}
-    if len(live) < 100: raise ValueError("NSE returned too little data")
-    return live, tdate
+def nse_bhav(s, d):                      # all NSE equities, one day (official)
+    r = get(s, f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{d:%d%m%Y}.csv")
+    if r is None: return None
+    x = pd.read_csv(io.StringIO(r.text)); x.columns = [c.strip() for c in x.columns]
+    x = x[x["SERIES"].astype(str).str.strip() == "EQ"]
+    sym = x["SYMBOL"].astype(str).str.strip()
+    out = pd.DataFrame({"date": d.isoformat(), "ex": "NSE", "code": sym, "sym": sym, "prev": num(x, "PREV_CLOSE"),
+                        "open": num(x, "OPEN_PRICE"), "high": num(x, "HIGH_PRICE"), "low": num(x, "LOW_PRICE"),
+                        "close": num(x, "CLOSE_PRICE"), "vol": num(x, "TTL_TRD_QNTY")})
+    return out.dropna(subset=["prev", "close"])
 
-def universe():
+def bse_bhav(s, d, skip):                # BSE-only equities, one day (official)
+    r = get(s, f"https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_{d:%Y%m%d}_F_0000.CSV")
+    if r is None: return None
+    x = pd.read_csv(io.StringIO(r.text)); x.columns = [c.strip() for c in x.columns]
+    if "FinInstrmTp" in x: x = x[x["FinInstrmTp"].astype(str).str.strip() == "STK"]
+    x = x[~x["ISIN"].isin(skip)]
+    out = pd.DataFrame({"date": d.isoformat(), "ex": "BSE", "code": x["FinInstrmId"].astype(str).str.strip(),
+                        "sym": x["TckrSymb"].astype(str).str.strip(), "name": x["FinInstrmNm"].astype(str).str.strip(),
+                        "prev": num(x, "PrvsClsgPric"), "open": num(x, "OpnPric"), "high": num(x, "HghPric"),
+                        "low": num(x, "LwPric"), "close": num(x, "ClsPric"), "vol": num(x, "TtlTradgVol")})
+    return out.dropna(subset=["prev", "close"])
+
+def nse_equity_list(s):
     try:
-        u = _universe(); u.to_csv("universe.csv", index=False); return u
+        s.get("https://www.nseindia.com", timeout=20)
+        d = pd.read_csv(io.StringIO(s.get("https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv", timeout=30).text))
+        d.columns = [c.strip() for c in d.columns]
+        u = pd.DataFrame({"symbol": d["SYMBOL"].str.strip(), "name": d["NAME OF COMPANY"], "isin": d["ISIN NUMBER"]})
+        u.to_csv(UF, index=False); return u
     except Exception as e:
-        print("Stock list fetch failed, using saved copy:", e)
-        return pd.read_csv("universe.csv")
+        print("NSE stock list failed, using saved copy:", e)
+        return pd.read_csv(UF) if os.path.exists(UF) else pd.DataFrame(columns=["symbol", "name", "isin"])
 
-def _universe():
-    n = nse_universe()
-    try:
-        b = bse_universe()
-        b = b[~b["isin"].isin(n["isin"])]                  # BSE-only stocks (no NSE listing)
-    except Exception as e:
-        print("BSE list failed, continuing with NSE only:", e); b = n.iloc[0:0]
-    return pd.concat([n, b], ignore_index=True)
+def update_history(s, uni):
+    h = pd.read_csv(HF, dtype=DT) if os.path.exists(HF) else pd.DataFrame(columns=COLS)
+    hol = set(open(OF).read().split()) if os.path.exists(OF) else set()
+    names = pd.read_csv(NF, dtype=str) if os.path.exists(NF) else pd.DataFrame(columns=["ex", "code", "name"])
+    have, today, skip = set(h["date"]), dt.datetime.now(IST).date(), set(uni["isin"])
+    new, nm, maybe = [], [], set()
+    b = requests.Session(); b.headers.update({**UA, "Referer": "https://www.bseindia.com/"})
+    for i in range(106):
+        d = today - dt.timedelta(days=i)
+        if d.weekday() > 4 or d.isoformat() in have or d.isoformat() in hol: continue
+        a, c = nse_bhav(s, d), bse_bhav(b, d, skip)
+        if a is None:
+            if c is None and i >= 3: maybe.add(d.isoformat())      # looks like a market holiday
+            continue
+        new.append(a[COLS])
+        if c is not None: new.append(c[COLS]); nm.append(c[["ex", "code", "name"]])
+    if new:
+        h = pd.concat([h] + new, ignore_index=True)
+        h = h[h["date"].isin(sorted(h["date"].unique())[-72:])]
+        h.to_csv(HF, index=False); open(OF, "w").write("\n".join(sorted(hol | maybe)))
+    if nm: pd.concat([names] + nm).drop_duplicates(["ex", "code"], keep="last").to_csv(NF, index=False)
+    return h
 
-def pct(c, n):
-    return round((c.iloc[-1] / c.iloc[-1 - n] - 1) * 100, 2) if len(c) > n else None
+def nse_live(s):                         # NSE live feed: Nifty Total Market (~750 stocks)
+    s.headers.update({"Accept": "application/json", "Referer": "https://www.nseindia.com/market-data/live-equity-market"})
+    j = s.get("https://www.nseindia.com/api/equity-stockIndices", params={"index": "NIFTY TOTAL MARKET"}, timeout=30).json()
+    td = dt.datetime.strptime(j["timestamp"][:11], "%d-%b-%Y").date()
+    rows = [{"date": td.isoformat(), "ex": "NSE", "code": d["symbol"], "sym": d["symbol"], "prev": float(d["previousClose"]),
+             "open": float(d.get("open") or 0), "high": float(d.get("dayHigh") or 0), "low": float(d.get("dayLow") or 0),
+             "close": float(d["lastPrice"]), "vol": float(d.get("totalTradedVolume") or 0)}
+            for d in j["data"] if not d["symbol"].startswith("NIFTY") and d.get("lastPrice") and d.get("previousClose")]
+    if len(rows) < 100: raise ValueError("too little data from NSE")
+    return pd.DataFrame(rows), td
 
-def scan(u, live=None, tdate=None, chunk=400):
-    rows, meta = [], u.set_index("ticker")
-    tickers = list(meta.index)
-    for i in range(0, len(tickers), chunk):
-        part = tickers[i:i + chunk]
-        print(f"Downloading {i + len(part)}/{len(tickers)}")
-        data = yf.download(part, period="5mo", interval="1d", group_by="ticker",
-                           threads=True, progress=False, auto_adjust=False)
-        for t in part:
-            try:
-                x = data[t].dropna(subset=["Close"])
-                lv = live.get(meta.at[t, "symbol"]) if live and t.endswith(".NS") else None
-                if lv:                                   # put NSE's live candle on top of Yahoo history
-                    if len(x) and x.index[-1].date() == tdate: x = x.iloc[:-1]
-                    x = x.reset_index(drop=True); x.loc[len(x)] = pd.Series(lv)
-                c, v = x["Close"], x["Volume"]
-                if len(c) < 6: continue
-                avg = v.iloc[-21:-1].mean()
-                hh, ll, cl = x["High"], x["Low"], c.iloc[-1]
-                rng = hh.iloc[-1] - ll.iloc[-1]
-                cp = (cl - ll.iloc[-1]) / rng if rng > 0 else 0.5
-                vr = v.iloc[-1] / avg if avg else 0
-                sc = sum([(pct(c, 1) or 0) >= 1.5, vr >= 1.5, cp >= 0.8, cl > hh.iloc[-21:-1].max(),
-                          cl > c.iloc[-20:].mean() and (pct(c, 5) or 0) > 0])
-                sl = round(float(ll.iloc[-1]), 2)
-                b = {"sc": int(sc), "sl": sl, "tg": round(float(cl) + 1.5 * (float(cl) - sl), 2)}
-                rows.append({"s": meta.at[t, "symbol"], "n": meta.at[t, "name"], "e": meta.at[t, "ex"],
-                             "p": round(c.iloc[-1], 2), "d": pct(c, 1), "v": int(v.iloc[-1]),
-                             "vr": round(v.iloc[-1] / avg, 2) if avg else None,
-                             "w": pct(c, 5), "m": pct(c, 21), "q": pct(c, 63), **b})
-            except Exception:
-                continue
+def build(h, uni, names, live=None, td=None):
+    h = h[(h["prev"] > 0) & (h["close"] > 0)]
+    eod_last, lv = h["date"].max(), set()
+    if live is not None and td.isoformat() > eod_last:     # NSE live candle for today
+        h = pd.concat([h, live[COLS]], ignore_index=True); lv = set(live["code"])
+    dates = sorted(h["date"].unique())
+    nm = {("NSE", r.symbol): r.name for r in uni.itertuples()}
+    nm.update({(r.ex, str(r.code)): r.name for r in names.itertuples()})
+    rows = []
+    for (ex, code), g in h.groupby(["ex", "code"], sort=False):
+        g = g.sort_values("date"); lastd = g["date"].iloc[-1]
+        if lastd < eod_last: continue                      # did not trade recently: skip stale stock
+        dl = dates[:bisect.bisect_right(dates, lastd)]
+        r, ds, ratio = g.iloc[-1], g["date"].values, (g["close"] / g["prev"]).values
+        def ret(n):
+            m = np.isin(ds, dl[-n:])
+            return round(float(ratio[m].prod() - 1) * 100, 2) if m.sum() >= max(1, n // 5) else None
+        prior, l20 = np.isin(ds, dl[-21:-1]), np.isin(ds, dl[-20:])
+        avg = g["vol"].values[prior].mean() if prior.any() else 0
+        vr = r["vol"] / avg if avg else 0
+        rng = r["high"] - r["low"]; cp = (r["close"] - r["low"]) / rng if rng > 0 else 0.5
+        hi20 = g["high"].values[prior].max() if prior.any() else r["high"]
+        d1, w, mo, q = ret(1), ret(5), ret(21), ret(63)
+        sc = sum([d1 >= 1.5, vr >= 1.5, cp >= 0.8, r["close"] > hi20,
+                  r["close"] > g["close"].values[l20].mean() and (w or 0) > 0])
+        p, sl = float(r["close"]), round(float(r["low"]), 2)
+        rows.append({"s": r["sym"], "n": nm.get((ex, str(code)), r["sym"]), "e": ex, "p": round(p, 2), "d": d1,
+                     "v": int(r["vol"]), "vr": round(float(vr), 2), "w": w, "m": mo, "q": q, "sc": int(sc), "sl": sl,
+                     "tg": round(p + 1.5 * (p - sl), 2), "lv": int(ex == "NSE" and code in lv),
+                     "dd": dt.date.fromisoformat(lastd).strftime("%d %b"),
+                     "g": f"{code}:NSE" if ex == "NSE" else f"{code}:BOM"})
     return rows
+
 
 HTML = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Market Screener</title><link rel=manifest href=manifest.json><meta name=theme-color content="#3b5bdb"><link rel=apple-touch-icon href=icon-192.png><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><style>
@@ -126,6 +155,7 @@ tr.top:hover td{background:#c8f0da}
 td:first-child,th:first-child{position:sticky;left:0;z-index:1}td:first-child{background:var(--card)}th:first-child{z-index:3}
 summary{list-style:none}summary::-webkit-details-marker{display:none}
 @media(max-width:600px){body{padding:12px}th,td{padding:8px 7px;font-size:12px}.nm{display:none}h1{font-size:22px}tr.top td{font-size:13px}}
+a.lk{text-decoration:none}
 </style>
 <h1>📈 NSE + BSE Screener</h1><div class=sub id=sub></div>
 <div class=chips>
@@ -136,7 +166,7 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}
 <span class=chip onclick="P({w:3,m:8,q:15,sort:'q'})">🔥 High Growth Spotlight</span>
 <span class=chip onclick="P({sc:4,p:20,v:100000,vr:1,sort:'sc'})">🌙 BTST Calls</span>
 <span class=chip onclick="P({})">✖ Reset</span></div>
-<div class=sub style="font-size:12px">BTST score (max 5): day gain 1.5%+, volume 1.5x average, close in top 20% of day range, close above 20-day high, close above 20-day average with positive week. SL = day low, Target = 1.5x risk. Top 15 stocks of your current filter and sort are shown in green boxes (#1 to #15). Rule-based screen only, not investment advice.</div><details id=fd open><summary class=chip style="display:inline-block;margin-bottom:10px">⚙ Filters</summary><div class=f>
+<div class=sub style="font-size:12px">BTST score (max 5): day gain 1.5%+, volume 1.5x average, close in top 20% of day range, close above 20-day high, close above 20-day average with positive week. SL = day low, Target = 1.5x risk. Top 15 stocks of your current filter and sort are shown in green boxes (#1 to #15). Tap a stock name to cross-check on Google Finance. LIVE = NSE live feed, EOD = last official close. Rule-based screen only, not investment advice.</div><details id=fd open><summary class=chip style="display:inline-block;margin-bottom:10px">⚙ Filters</summary><div class=f>
 <label>Search<input id=q placeholder="symbol / name"></label>
 <label>Exchange<select id=e><option value="">All</option><option>NSE</option><option>BSE</option></select></label>
 <label>Min price ₹<input id=p type=number></label><label>Min volume<input id=v type=number></label>
@@ -162,8 +192,8 @@ function R(){const q=$("q").value.toLowerCase(),e=$("e").value,f={p:n("p"),v:n("
  let r=D.filter(x=>(!q||(x.s+x.n).toLowerCase().includes(q))&&(!e||x.e==e)&&
   Object.entries(f).every(([k,v])=>v==null||(x[k]!=null&&x[k]>=v)));
  r.sort((a,b)=>(b[key]??-1e9)-(a[key]??-1e9));
- $("sub").textContent=`${MO()?"🟢 LIVE · auto-refresh":"⚪ Market closed"} · ${r.length} of ${D.length} stocks match · updated ${G} · v5`;
- $("t").innerHTML=r.slice(0,500).map((x,i)=>`<tr class="${i<15?'top':''}"><td><b class="${x.d>=0?'g':'r'}">${x.s}</b>${i<15?'<span class=tag>#'+(i+1)+'</span>':''} <small>${x.e}</small><small class=nm> · ${x.n.slice(0,26)}</small>
+ $("sub").textContent=`${MO()?"🟢 LIVE · auto-refresh":"⚪ Market closed"} · ${r.length} of ${D.length} stocks match · updated ${G} · v6`;
+ $("t").innerHTML=r.slice(0,500).map((x,i)=>`<tr class="${i<15?'top':''}"><td><a class=lk target=_blank href="https://www.google.com/finance/quote/${x.g}"><b class="${x.d>=0?'g':'r'}">${x.s}</b></a>${i<15?'<span class=tag>#'+(i+1)+'</span>':''} <small>${x.e}${x.lv?" ● LIVE":" · EOD "+x.dd}</small><small class=nm> · ${x.n.slice(0,26)}</small>
  <td>₹${x.p.toLocaleString("en-IN")}<td>${c(x.d)}<td>${x.v.toLocaleString("en-IN")}
  <td>${x.vr??"–"}<td>${c(x.w)}<td>${c(x.m)}<td>${c(x.q)}<span class=bar style="width:${Math.min(Math.max(x.q||0,0),60)}px"></span><td>${"★".repeat(x.sc)}<small> ${x.sc}/5</small><td>${x.sl}<td>${x.tg}`).join("")}
 document.querySelectorAll("th").forEach((h,i)=>h.onclick=()=>{const k=[0,"p","d","v","vr","w","m","q","sc"][i];if(k){$("s").value=k;R()}});
@@ -192,18 +222,18 @@ def write_app_files():
               open("manifest.json", "w"))
 
 if __name__ == "__main__":
-    import datetime as dt
-    live, tdate, SRC = None, None, "Yahoo Finance"
-    try:
-        live, tdate = nse_live(); SRC = "NSE India live + Yahoo history"
-    except Exception as e:
-        print("NSE live failed, using Yahoo only:", e)
-    rows = scan(universe(), live, tdate)
-    TS = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).strftime("%d %b %Y %H:%M IST") + " · " + SRC
+    s = requests.Session(); s.headers.update(UA)
+    uni = nse_equity_list(s); h = update_history(s, uni)
+    if h.empty: sys.exit("No NSE/BSE data could be downloaded (the exchange may be blocking this server). Nothing published.")
+    live = td = None
+    try: live, td = nse_live(s)
+    except Exception as e: print("NSE live feed failed, using last official close:", e)
+    names = pd.read_csv(NF, dtype=str) if os.path.exists(NF) else pd.DataFrame(columns=["ex", "code", "name"])
+    rows = build(h, uni, names, live, td)
+    if not rows: sys.exit("No stocks could be built from the data. Nothing published.")
+    TS = dt.datetime.now(IST).strftime("%d %b %Y %H:%M IST") + " · NSE + BSE official" + (" · NSE live" if live is not None else " · last close")
     json.dump({"ts": TS, "rows": rows}, open("data.json", "w"))
-    html = HTML.replace("__DATA__", json.dumps(rows)).replace("__TS__", TS)
-    open("index.html", "w", encoding="utf-8").write(html)
+    open("index.html", "w", encoding="utf-8").write(HTML.replace("__DATA__", json.dumps(rows)).replace("__TS__", TS))
     write_app_files()
-    print(f"Done: {len(rows)} stocks -> index.html")
-    import os
+    print(f"Done: {len(rows)} stocks ({sum(r['lv'] for r in rows)} live) -> index.html")
     if not os.getenv("CI"): webbrowser.open("index.html")
