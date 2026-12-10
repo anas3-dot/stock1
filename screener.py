@@ -154,7 +154,11 @@ a.lk{text-decoration:none}
 </style>
 <h1>📈 NSE Equity Screener</h1><div class=sub id=sub></div>
 <div class=chips>
+<span class=chip onclick="P({d:1,sort:'d'})">📈 Price movers</span>
 <span class=chip onclick="P({d:0,w:0,m:0,q:0})">🚀 Up in all timeframes</span>
+<span class=chip onclick="P({w:0,sort:'w'})">📅 Weekly movers</span>
+<span class=chip onclick="P({m:0,sort:'m'})">🗓 Monthly movers</span>
+<span class=chip onclick="P({q:0,sort:'q'})">🏆 Quarterly movers</span>
 <span class=chip onclick="P({d:0,vr:2})">🔊 Volume shockers</span>
 <span class=chip onclick="P({w:5,m:10})">⚡ Strong momentum</span>
 <span class=chip onclick="P({q:20,m:5})">🏆 Quarterly leaders</span>
@@ -163,7 +167,7 @@ a.lk{text-decoration:none}
 <span class=chip onclick="P({})">✖ Reset</span></div>
 <div class=sub style="font-size:12px">BTST score (max 5): day gain 1.5%+, volume 1.5x average, close in top 10% of day range, close above 20-day high, close above 20-day average with positive week. SL = day low, Target = 1.5x risk. Top 15 stocks of your current filter and sort are shown in green boxes (#1 to #15). BTST preset filters ₹100–₹2,000 and ranks score ≥4. Daily-data proxy only: 30-minute price/volume and sector breadth are not supplied by this feed. Tap a stock name to cross-check on Google Finance. LIVE = NSE live feed, EOD = last official close. Rule-based screen only, not investment advice.</div><details id=fd open><summary class=chip style="display:inline-block;margin-bottom:10px">⚙ Filters</summary><div class=f>
 <label>Search<input id=q placeholder="symbol / name"></label>
-<label>Exchange<select id=e><option value="">All</option><option>NSE</option><option>BSE</option></select></label>
+
 <label>Min price ₹<input id=p type=number></label><label>Max price ₹<input id=pmax type=number></label><label>Min volume<input id=v type=number></label>
 <label>Vol / 20d avg ≥<input id=vr type=number step=.1></label>
 <label>1D change % ≥<input id=d type=number step=.1></label>
@@ -182,7 +186,7 @@ const $=i=>document.getElementById(i),n=i=>$(i).value===""?null:+$(i).value;
 const H=x=>x.w>=3&&x.m>=8&&x.q>=15;const c=x=>x==null?"<small>–</small>":`<span class="${x>=0?'g':'r'}">${x>0?'+':''}${x}%</span>`;
 function P(o){["d","w","m","q3","vr","p","pmax","v","sc"].forEach(i=>$(i).value="");$("s").value=o.sort||"d";
  for(const k in o)if(k!="sort")$(k=="q"?"q3":k).value=o[k];R()}
-function R(){const q=$("q").value.toLowerCase(),e=$("e").value,f={p:n("p"),pmax:n("pmax"),v:n("v"),vr:n("vr"),d:n("d"),w:n("w"),m:n("m"),q:n("q3"),sc:n("sc")};
+function R(){const q=$("q").value.toLowerCase(),f={p:n("p"),pmax:n("pmax"),v:n("v"),vr:n("vr"),d:n("d"),w:n("w"),m:n("m"),q:n("q3"),sc:n("sc")};
  key=$("s").value;
  let r=D.filter(x=>(!q||(x.s+x.n).toLowerCase().includes(q))&&(!e||x.e==e)&&
   Object.entries(f).every(([k,v])=>v==null||(k==="pmax"?x.p<=v:(x[k]!=null&&x[k]>=v))));
