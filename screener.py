@@ -123,11 +123,11 @@ def build(h, uni, names, live=None, td=None):
 
 
 HTML = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Market Screener</title><link rel=manifest href=manifest.json><meta name=theme-color content="#3b5bdb"><link rel=apple-touch-icon href=icon-192.png><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><style>
+<title>Market Screener</title><link rel=manifest href=manifest.json><meta name=theme-color content="#15803d"><link rel=apple-touch-icon href=icon-192.png><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><style>
 :root{--bg:#ffffff;--card:#ffffff;--b:#e5e7eb;--t:#111827;--m:#64748b;--g:#15803d;--r:#dc2626;--a:#15803d}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);
 color:var(--t);font:700 14px system-ui,sans-serif;padding:20px}
-h1{margin:0 0 4px;font-size:26px;background:linear-gradient(90deg,#6c8cff,#22d38a);-webkit-background-clip:text;color:transparent}
+h1{margin:0 0 4px;font-size:26px;background:linear-gradient(90deg,#15803d,#22a06b);-webkit-background-clip:text;color:transparent}
 .sub{color:var(--m);margin-bottom:16px}.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;
 background:var(--card);border:1px solid var(--b);border-radius:14px;padding:14px;margin-bottom:14px}
 label{display:flex;flex-direction:column;gap:4px;color:var(--m);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
@@ -188,7 +188,7 @@ function P(o){["d","w","m","q3","vr","p","pmax","v","sc"].forEach(i=>$(i).value=
  for(const k in o)if(k!="sort")$(k=="q"?"q3":k).value=o[k];R()}
 function R(){const q=$("q").value.toLowerCase(),f={p:n("p"),pmax:n("pmax"),v:n("v"),vr:n("vr"),d:n("d"),w:n("w"),m:n("m"),q:n("q3"),sc:n("sc")};
  key=$("s").value;
- let r=D.filter(x=>(!q||(x.s+x.n).toLowerCase().includes(q))&&(!e||x.e==e)&&
+ let r=D.filter(x=>(!q||(x.s+x.n).toLowerCase().includes(q))&&
   Object.entries(f).every(([k,v])=>v==null||(k==="pmax"?x.p<=v:(x[k]!=null&&x[k]>=v))));
  r.sort((a,b)=>(b[key]??-1e9)-(a[key]??-1e9));
  $("sub").textContent=`${MO()?"🟢 LIVE · auto-refresh":"⚪ Market closed"} · ${r.length} of ${D.length} stocks match · updated ${G} · v6`;
@@ -216,7 +216,7 @@ def write_app_files():
     for n, b in ICONS.items(): open(n, "wb").write(base64.b64decode(b))
     open("sw.js", "w").write(SW)
     json.dump({"name": "Market Screener", "short_name": "Screener", "start_url": "./", "scope": "./",
-               "display": "standalone", "background_color": "#ffffff", "theme_color": "#3b5bdb",
+               "display": "standalone", "background_color": "#ffffff", "theme_color": "#15803d",
                "icons": [{"src": n, "sizes": n.split("-")[1][:-4] + "x" + n.split("-")[1][:-4], "type": "image/png"} for n in ICONS]},
               open("manifest.json", "w"))
 
